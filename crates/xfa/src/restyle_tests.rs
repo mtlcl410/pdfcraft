@@ -352,9 +352,9 @@ fn scripts_read_the_changes_back_from_the_live_form() {
     assert_eq!(border.children[0].children[0].attrs[0].1, "1,2,3");
     // In place, as a fresh build gives it.
     let mut stale = crate::form_tree(&t, None, &Overrides::default());
-    assert!(crate::refresh_props(&mut stale.root, &ov, "form[0].plain[0]"));
+    assert!(crate::refresh_props(&mut stale, &ov, "form[0].plain[0]"));
     assert_eq!(stale.root.children.iter().find(|n| n.name == "plain").unwrap().props, plain.props);
-    assert!(!crate::refresh_props(&mut stale.root, &ov, "form[0].nothing[0]"));
+    assert!(!crate::refresh_props(&mut stale, &ov, "form[0].nothing[0]"));
 }
 
 #[test]
@@ -709,7 +709,7 @@ fn a_change_refreshed_in_place_gives_what_a_fresh_build_gives() {
     let mut ov = overrides("form[0].one[0]", &[("border#0/edge#2/color#0", Some("value"), "255,0,0")]);
     let mut live = crate::form_tree(&t, None, &ov);
     ov.set_prop("form[0].one[0]", "border#0/edge#0/color#0", Some("value"), "0,128,0").unwrap();
-    assert!(crate::refresh_props(&mut live.root, &ov, "form[0].one[0]"));
+    assert!(crate::refresh_props(&mut live, &ov, "form[0].one[0]"));
     let fresh = crate::form_tree(&t, None, &ov);
     let one = |f: &crate::LiveForm| f.root.children.iter().find(|n| n.name == "one").unwrap().props.clone();
     assert_eq!(one(&live), one(&fresh));
@@ -752,7 +752,7 @@ fn a_cut_tree_keeps_the_templates_display_picture_when_refreshed() {
     let mut live = crate::form_tree(&t, None, &Overrides::default());
     assert!(cut(&live).props.cut, "the reader cuts the tree short");
     let ov = overrides("form[0].cut[0]", &[("border#0/fill#0/color#0", Some("value"), "255,0,0")]);
-    assert!(crate::refresh_props(&mut live.root, &ov, "form[0].cut[0]"));
+    assert!(crate::refresh_props(&mut live, &ov, "form[0].cut[0]"));
     let fresh = crate::form_tree(&t, None, &ov);
     assert_eq!(cut(&live).display_picture, cut(&fresh).display_picture);
     assert!(cut(&fresh).display_picture.is_some());
@@ -801,10 +801,37 @@ fn a_display_picture_change_survives_building_the_form_again() {
     let mut live = crate::form_tree(&t, None, &Overrides::default());
     assert_eq!(amount(&live).as_deref(), Some("num{z9}"));
     let ov = overrides("form[0].amount[0]", &[("format#0/picture#0", None, "num{z9.99}")]);
-    assert!(crate::refresh_props(&mut live.root, &ov, "form[0].amount[0]"));
+    assert!(crate::refresh_props(&mut live, &ov, "form[0].amount[0]"));
     assert_eq!(amount(&live).as_deref(), Some("num{z9.99}"), "refreshed in place");
     let fresh = crate::form_tree(&t, None, &ov);
     assert_eq!(amount(&fresh).as_deref(), Some("num{z9.99}"), "built again");
+}
+
+/// A display picture changed in place is charged to the live form's allowance as a build
+/// charges it: the form keeps what building it again keeps, a shorter picture gives the
+/// difference back, and a longer one with no room left builds the form again.
+#[test]
+fn a_display_picture_change_in_place_is_charged_to_the_live_form_allowance() {
+    let tpl = TEMPLATE.replace(
+        r#"<draw name="label""#,
+        r#"<field name="amount" w="2in" h="0.3in"><value><decimal>12</decimal></value><format><picture>num{z9}</picture></format></field><draw name="label""#,
+    );
+    let t = crate::parse(&tpl).unwrap().0;
+    let som = "form[0].amount[0]";
+    let longer = overrides(som, &[("format#0/picture#0", None, "num{zzzzzz9.99}")]);
+    let mut live = crate::form_tree(&t, None, &Overrides::default());
+    assert!(crate::refresh_props(&mut live, &longer, som));
+    assert_eq!(live.bytes_left, crate::form_tree(&t, None, &longer).bytes_left, "charged as a build charges it");
+    let shorter = overrides(som, &[("format#0/picture#0", None, "num{9}")]);
+    assert!(crate::refresh_props(&mut live, &shorter, som));
+    assert_eq!(live.bytes_left, crate::form_tree(&t, None, &shorter).bytes_left, "given back");
+    // Built with no room to spare: the longer picture doesn't fit, so the form is built again.
+    let none = std::collections::HashMap::new();
+    let roomy = crate::script::form_tree_with_byte_limit(&t, None, &Overrides::default(), &none, crate::script::MAX_LIVE_FORM_BYTES);
+    let used = crate::script::MAX_LIVE_FORM_BYTES - roomy.bytes_left;
+    let mut full = crate::script::form_tree_with_byte_limit(&t, None, &Overrides::default(), &none, used);
+    assert!(!full.pictures_left_out && full.bytes_left == 0);
+    assert!(!crate::refresh_props(&mut full, &longer, som), "built again");
 }
 
 /// A script's time picture is shown as the template's would be: on a field that isn't a
@@ -825,8 +852,8 @@ fn a_time_picture_change_is_shown_as_the_templates_would_be() {
     assert_eq!(picture(&fresh, "plain"), None, "a text field shows a time as it is");
     assert_eq!(picture(&fresh, "clock").as_deref(), Some("time{h:MM A}"), "the picture it is typed in");
     let mut live = crate::form_tree(&t, None, &Overrides::default());
-    assert!(!crate::refresh_props(&mut live.root, &ov, "form[0].plain[0]"), "built again");
-    assert!(!crate::refresh_props(&mut live.root, &ov, "form[0].clock[0]"), "built again");
+    assert!(!crate::refresh_props(&mut live, &ov, "form[0].plain[0]"), "built again");
+    assert!(!crate::refresh_props(&mut live, &ov, "form[0].clock[0]"), "built again");
 }
 
 /// A hostile file (or script) can't make laying the form out slow: a change past

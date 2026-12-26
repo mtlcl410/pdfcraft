@@ -795,7 +795,7 @@ impl<'a, 'b> Runner<'a, 'b> {
         // The value changes in the live form below: the scripts' copy is made again.
         self.js_root = None;
         let refreshed = match self.cached.as_mut() {
-            Some(live) => pdfcraft_xfa::refresh_value(&mut live.root, self.tpl, self.data.as_ref(), som).is_some(),
+            Some(live) => pdfcraft_xfa::refresh_value(live, self.tpl, self.data.as_ref(), som).is_some(),
             None => true,
         };
         if !refreshed {
@@ -1162,7 +1162,7 @@ impl<'a, 'b> Runner<'a, 'b> {
                 self.pend_prop(som, path, attr, value, copied);
                 let refreshed = !structural
                     && match self.cached.as_mut() {
-                        Some(live) => pdfcraft_xfa::refresh_props(&mut live.root, &self.ov, som),
+                        Some(live) => pdfcraft_xfa::refresh_props(live, &self.ov, som),
                         None => true,
                     };
                 if !refreshed {
@@ -1970,7 +1970,7 @@ pub(crate) fn widget_som(doc: &pdfcraft_cos::Document, field: &pdfcraft_forms::F
 pub(crate) fn has_event(doc: &pdfcraft_cos::Document, tpl: &Template, som: &str, activity: &str) -> bool {
     // Page-master copies have a SOM path of their own on each page (`master[1]…`).
     let uses = pdfcraft_xfa::page_area_uses(doc, tpl);
-    let live = pdfcraft_xfa::form_tree_paged(tpl, pdfcraft_xfa::data_of(doc).as_ref(), &pdfcraft_xfa::overrides_of(doc, tpl), &uses);
+    let live = pdfcraft_xfa::form_events_paged(tpl, pdfcraft_xfa::data_of(doc).as_ref(), &pdfcraft_xfa::overrides_of(doc, tpl), &uses);
     has_active_node(&live.root, som, 0) && live.events.iter().any(|e| e.som == som && e.activity == activity)
 }
 
@@ -1985,7 +1985,7 @@ pub(crate) fn scripted_som(doc: &pdfcraft_cos::Document, tpl: &Template, field: 
     let object = doc.get(field.obj);
     let som = object.as_dict()?.get(pdfcraft_xfa::SOM_KEY).map(|s| doc.resolve(s))?.as_string()?.to_text();
     let uses = pdfcraft_xfa::page_area_uses(doc, tpl);
-    let live = pdfcraft_xfa::form_tree_paged(tpl, pdfcraft_xfa::data_of(doc).as_ref(), &pdfcraft_xfa::overrides_of(doc, tpl), &uses);
+    let live = pdfcraft_xfa::form_events_paged(tpl, pdfcraft_xfa::data_of(doc).as_ref(), &pdfcraft_xfa::overrides_of(doc, tpl), &uses);
     live.events.iter().any(|e| e.som == som && e.activity == activity).then_some(som)
 }
 
