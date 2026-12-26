@@ -552,11 +552,13 @@ fn parse_rich(body: XmlNode, warnings: &mut Vec<String>) -> RichText {
         underline: Option<bool>,
         size: Option<f64>,
         h_scale: Option<f64>,
+        /// In a space run each non-breaking space represents one ordinary, breakable space.
+        space_run: bool,
         /// The `href` of the `<a>` the text is in.
         link: Option<std::sync::Arc<str>>,
     }
-    /// `base` with the CSS declarations in `css` applied: weight, style, underline, size and
-    /// `xfa-font-horizontal-scale`. Anything else is ignored.
+    /// `base` with the CSS declarations in `css` applied: weight, style, underline, size,
+    /// horizontal scale and space runs. Anything else is ignored.
     fn styled(base: &Style, css: Option<&str>) -> Style {
         let mut s = base.clone();
         for decl in css.unwrap_or("").split(';') {
@@ -568,6 +570,7 @@ fn parse_rich(body: XmlNode, warnings: &mut Vec<String>) -> RichText {
                 "text-decoration" => s.underline = Some(v.contains("underline")),
                 "font-size" => s.size = measure_css(v).filter(|x| *x > 0.0),
                 "xfa-font-horizontal-scale" => s.h_scale = scale(v),
+                "xfa-spacerun" if matches!(v, "yes" | "no") => s.space_run = v == "yes",
                 _ => {}
             }
         }
@@ -591,7 +594,7 @@ fn parse_rich(body: XmlNode, warnings: &mut Vec<String>) -> RichText {
                         out,
                         explicit,
                         Run {
-                            text: t.to_string(),
+                            text: if style.space_run { t.replace('\u{a0}', " ") } else { t.to_string() },
                             bold: style.bold,
                             italic: style.italic,
                             underline: style.underline,
